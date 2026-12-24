@@ -56,33 +56,18 @@ function sendJson(
   res.end(payload);
 }
 
-function sendHtml(
-  res: ServerResponse,
-  statusCode: number,
-  html: string,
-  extraFormActionOrigin?: string,
-): void {
-  const formAction = extraFormActionOrigin
-    ? `'self' ${extraFormActionOrigin}`
-    : "'self'";
+function sendHtml(res: ServerResponse, statusCode: number, html: string): void {
   res.statusCode = statusCode;
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader("Content-Length", Buffer.byteLength(html));
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("X-Frame-Options", "DENY");
+  // Omit form-action so Chromium allows multi-hop OAuth 302 redirects across Google origins.
   res.setHeader(
     "Content-Security-Policy",
-    `default-src 'none'; style-src 'unsafe-inline'; form-action ${formAction}`,
+    "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
   );
   res.end(html);
-}
-
-function redirectOriginOf(redirectUri: string): string | undefined {
-  try {
-    return new URL(redirectUri).origin;
-  } catch {
-    return undefined;
-  }
 }
 
 function sendRedirect(res: ServerResponse, location: string): void {
@@ -407,7 +392,7 @@ export async function startHttpServer(
         codeChallengeMethod,
         resource,
       });
-      sendHtml(targetRes, 200, renderConsentPage(pending), redirectOriginOf(pending.redirectUri));
+      sendHtml(targetRes, 200, renderConsentPage(pending));
     };
 
     const handleAuthorizeDecision = (
@@ -449,7 +434,6 @@ export async function startHttpServer(
           targetRes,
           429,
           renderConsentPage(pending, "Too many failed attempts. Please try again later."),
-          redirectOriginOf(pending.redirectUri),
         );
         return;
       }
@@ -461,7 +445,6 @@ export async function startHttpServer(
           targetRes,
           401,
           renderConsentPage(pending, "Invalid approval passphrase."),
-          redirectOriginOf(pending.redirectUri),
         );
         return;
       }

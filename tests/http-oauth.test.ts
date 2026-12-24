@@ -106,9 +106,10 @@ describe("Streamable HTTP + OAuth 2.1 server", () => {
       `${baseUrl}/oauth/authorize?response_type=code&client_id=${encodeURIComponent(oauthInit.clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&state=${encodeURIComponent(state)}&code_challenge=${encodeURIComponent(pkce.challenge)}&code_challenge_method=S256`,
     );
     expect(authPageRes.status).toBe(200);
-    expect(authPageRes.headers.get("content-security-policy")).toContain(
-      "form-action 'self' https://oauth-redirect.googleusercontent.com",
-    );
+    const authCsp = authPageRes.headers.get("content-security-policy") ?? "";
+    expect(authCsp).toContain("default-src 'none'");
+    expect(authCsp).toContain("frame-ancestors 'none'");
+    expect(authCsp).not.toContain("form-action");
     const consentHtml = await authPageRes.text();
     const firstBtn = /<button[^>]*value="([^"]+)"/.exec(consentHtml)?.[1];
     expect(firstBtn).toBe("approve");
@@ -326,9 +327,10 @@ describe("Streamable HTTP + OAuth 2.1 server", () => {
       }),
     });
     expect(initRes.status).toBe(200);
-    expect(initRes.headers.get("content-security-policy")).toContain(
-      "form-action 'self' https://oauth-redirect.googleusercontent.com",
-    );
+    const initCsp = initRes.headers.get("content-security-policy") ?? "";
+    expect(initCsp).toContain("default-src 'none'");
+    expect(initCsp).toContain("frame-ancestors 'none'");
+    expect(initCsp).not.toContain("form-action");
     const reqId = extractReqId(await initRes.text());
 
     const decisionRes = await fetch(`${baseUrl}/oauth/authorize/decision`, {
