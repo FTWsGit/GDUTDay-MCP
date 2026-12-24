@@ -1,11 +1,12 @@
 # Architecture
 
-`gdutday-mcp` is a standalone, stdio-based MCP server for Guangdong University of Technology (GDUT) personal planning. It connects directly to GDUT web endpoints with zero backend proxy and caches sessions and API responses locally.
+`gdutday-mcp` is a standalone MCP server (stdio or stateless Streamable HTTP with built-in single-user OAuth 2.1) for Guangdong University of Technology (GDUT) personal planning. It connects directly to GDUT web endpoints with zero backend proxy and caches sessions and API responses locally.
 
 ## 1. Module Layout & Dependency Direction
 
 ```text
-src/cli.ts              CLI entry (serve / login / status / logout / help)
+src/cli.ts              CLI entry (serve [--http] / oauth-init / login / status / logout / help)
+src/http/               http-server.ts (Streamable HTTP + routes), oauth.ts (single-user OAuth 2.1)
 src/server.ts           MCP tool registration (7 tools, concise schemas)
    │
    ▼

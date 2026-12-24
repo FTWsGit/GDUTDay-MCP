@@ -1,6 +1,6 @@
 # gdutday-mcp
 
-Standalone MCP server (stdio) for Guangdong University of Technology (GDUT) personal planning. Connects directly to `authserver.gdut.edu.cn`, `jxfw.gdut.edu.cn`, and `jwcwx.gdut.edu.cn` with local session and response caching.
+Standalone MCP server (stdio or Streamable HTTP with built-in single-user OAuth 2.1) for Guangdong University of Technology (GDUT) personal planning. Connects directly to `authserver.gdut.edu.cn`, `jxfw.gdut.edu.cn`, and `jwcwx.gdut.edu.cn` with local session and response caching.
 
 ## Requirements
 
@@ -19,6 +19,12 @@ npx gdutday-mcp status --probe
 
 # Clear cached session (use --all to also remove saved credentials and cache)
 npx gdutday-mcp logout
+
+# Initialize single-user OAuth 2.1 config for remote HTTPS clients (e.g. Gemini Web)
+npx gdutday-mcp oauth-init --issuer https://your-domain.example
+
+# Run stateless Streamable HTTP MCP server behind a reverse proxy (Caddy/Nginx)
+npx gdutday-mcp serve --http --host 127.0.0.1 --port 3000 --public-url https://your-domain.example
 ```
 
 ## MCP Client Configuration

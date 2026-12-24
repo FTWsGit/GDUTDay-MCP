@@ -25,6 +25,7 @@ export interface StoragePaths {
   dataDir: string;
   sessionFile: string;
   credentialsFile: string;
+  oauthFile: string;
   cacheDir: string;
 }
 
@@ -34,6 +35,7 @@ export function createStoragePaths(dataDirOverride?: string): StoragePaths {
     dataDir,
     sessionFile: join(dataDir, "session.json"),
     credentialsFile: join(dataDir, "credentials.json"),
+    oauthFile: join(dataDir, "oauth.json"),
     cacheDir: join(dataDir, "cache"),
   };
 }
