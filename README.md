@@ -1,4 +1,4 @@
-# gdut-mcp
+# gdutday-mcp
 
 Standalone MCP server (stdio) for Guangdong University of Technology (GDUT) personal planning. Connects directly to `authserver.gdut.edu.cn`, `jxfw.gdut.edu.cn`, and `jwcwx.gdut.edu.cn` with local session and response caching.
 
@@ -11,14 +11,14 @@ Standalone MCP server (stdio) for Guangdong University of Technology (GDUT) pers
 
 ```bash
 # Save credentials and sign in (interactive, password masked)
-npx gdut-mcp login
+npx gdutday-mcp login
 
 # Check login state and cache status
-npx gdut-mcp status
-npx gdut-mcp status --probe
+npx gdutday-mcp status
+npx gdutday-mcp status --probe
 
 # Clear cached session (use --all to also remove saved credentials and cache)
-npx gdut-mcp logout
+npx gdutday-mcp logout
 ```
 
 ## MCP Client Configuration
@@ -28,7 +28,7 @@ npx gdut-mcp logout
   "mcpServers": {
     "gdut": {
       "command": "npx",
-      "args": ["-y", "gdut-mcp"]
+      "args": ["-y", "gdutday-mcp"]
     }
   }
 }

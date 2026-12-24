@@ -239,7 +239,7 @@ export class GdutService {
       if (!creds) {
         throw new GdutError(
           "NOT_CONFIGURED",
-          "未找到登录凭据。请运行 `gdut-mcp login` 或设置 GDUT_STUDENT_ID / GDUT_PASSWORD。",
+          "未找到登录凭据。请运行 `gdutday-mcp login` 或设置 GDUT_STUDENT_ID / GDUT_PASSWORD。",
         );
       }
       const fresh = await this.authClient.login(creds.studentId, creds.password);

@@ -1,23 +1,37 @@
 {
-  "name": "gdut-mcp",
+  "name": "gdutday-mcp",
   "version": "0.1.0",
   "description": "Standalone MCP server for Guangdong University of Technology (GDUT) schedule, exams, grades, and free classroom planning.",
+  "license": "MIT",
+  "keywords": [
+    "gdut",
+    "gdutday",
+    "mcp",
+    "model-context-protocol",
+    "schedule"
+  ],
   "type": "module",
   "engines": {
     "node": ">=20"
   },
   "bin": {
-    "gdut-mcp": "./dist/cli.js"
+    "gdutday-mcp": "./dist/cli.js"
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org",
+    "access": "public"
+  },
   "scripts": {
     "build": "tsup",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "dev": "tsx src/cli.ts"
+    "dev": "tsx src/cli.ts",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.12.0",

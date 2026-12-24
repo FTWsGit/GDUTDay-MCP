@@ -8,17 +8,17 @@ import { GdutService } from "./service/gdut-service.js";
 function printHelp(): void {
   process.stdout.write(
     [
-      "gdut-mcp — GDUT personal planning MCP server",
+      "gdutday-mcp — GDUT personal planning MCP server",
       "",
       "Usage:",
-      "  gdut-mcp                    Start MCP server over stdio",
-      "  gdut-mcp serve              Start MCP server over stdio",
-      "  gdut-mcp login [options]    Sign in via unified auth and cache session",
-      "    --no-save-credentials     Do not persist password locally",
-      "    --campus <name>           Default campus (e.g. 大学城校区)",
-      "  gdut-mcp status [--probe]   Show login and cache status",
-      "  gdut-mcp logout [--all]     Clear session (--all removes credentials & cache)",
-      "  gdut-mcp help               Show this help",
+      "  gdutday-mcp                    Start MCP server over stdio",
+      "  gdutday-mcp serve              Start MCP server over stdio",
+      "  gdutday-mcp login [options]    Sign in via unified auth and cache session",
+      "    --no-save-credentials        Do not persist password locally",
+      "    --campus <name>              Default campus (e.g. 大学城校区)",
+      "  gdutday-mcp status [--probe]   Show login and cache status",
+      "  gdutday-mcp logout [--all]     Clear session (--all removes credentials & cache)",
+      "  gdutday-mcp help               Show this help",
       "",
     ].join("\n"),
   );
@@ -128,7 +128,7 @@ async function main(): Promise<void> {
     return;
   }
   if (cmd && cmd !== "serve") {
-    process.stderr.write(`Unknown command: ${cmd}\nRun "gdut-mcp help" for usage.\n`);
+    process.stderr.write(`Unknown command: ${cmd}\nRun "gdutday-mcp help" for usage.\n`);
     process.exitCode = 1;
     return;
   }

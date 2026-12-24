@@ -33,7 +33,7 @@ async function runTool(fn: () => Promise<unknown>) {
 
 export function createGdutMcpServer(service: GdutService): McpServer {
   const server = new McpServer({
-    name: "gdut-mcp",
+    name: "gdutday-mcp",
     version: "0.1.0",
   });
 
