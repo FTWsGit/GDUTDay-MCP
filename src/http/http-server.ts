@@ -56,7 +56,15 @@ function sendJson(
   res.end(payload);
 }
 
-function sendHtml(res: ServerResponse, statusCode: number, html: string): void {
+function sendHtml(
+  res: ServerResponse,
+  statusCode: number,
+  html: string,
+  extraFormActionOrigin?: string,
+): void {
+  const formAction = extraFormActionOrigin
+    ? `'self' ${extraFormActionOrigin}`
+    : "'self'";
   res.statusCode = statusCode;
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader("Content-Length", Buffer.byteLength(html));
@@ -64,9 +72,17 @@ function sendHtml(res: ServerResponse, statusCode: number, html: string): void {
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader(
     "Content-Security-Policy",
-    "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'",
+    `default-src 'none'; style-src 'unsafe-inline'; form-action ${formAction}`,
   );
   res.end(html);
+}
+
+function redirectOriginOf(redirectUri: string): string | undefined {
+  try {
+    return new URL(redirectUri).origin;
+  } catch {
+    return undefined;
+  }
 }
 
 function sendRedirect(res: ServerResponse, location: string): void {
@@ -109,7 +125,7 @@ function renderConsentPage(pending: PendingAuthRequest, errorMessage?: string): 
   code { background: #0f172a; padding: 2px 6px; border-radius: 4px; color: #cbd5e1; word-break: break-all; }
   label { display: block; font-size: 13px; margin-bottom: 6px; color: #cbd5e1; }
   input[type=password] { width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #f8fafc; font-size: 15px; margin-bottom: 16px; }
-  .actions { display: flex; gap: 10px; }
+  .actions { display: flex; flex-direction: row-reverse; gap: 10px; }
   button { flex: 1; padding: 10px 14px; border-radius: 8px; border: 0; font-size: 14px; font-weight: 600; cursor: pointer; }
   .approve { background: #2563eb; color: #fff; }
   .deny { background: #334155; color: #e2e8f0; }
@@ -122,13 +138,13 @@ function renderConsentPage(pending: PendingAuthRequest, errorMessage?: string): 
     <p>Grant access to your GDUT schedule, exams, grades, and free classroom tools.<br>
     Redirect target: <code>${escapeHtml(redirectHost)}</code></p>
     ${errorBlock}
-    <form method="post" action="/oauth/authorize">
+    <form method="post" action="/oauth/authorize/decision">
       <input type="hidden" name="req_id" value="${escapeHtml(pending.reqId)}">
       <label for="passphrase">Approval Passphrase</label>
       <input id="passphrase" name="passphrase" type="password" autocomplete="current-password" autofocus>
       <div class="actions">
-        <button class="deny" type="submit" name="action" value="deny">Deny</button>
         <button class="approve" type="submit" name="action" value="approve">Approve</button>
+        <button class="deny" type="submit" name="action" value="deny">Deny</button>
       </div>
     </form>
   </div>
@@ -299,6 +315,10 @@ export async function startHttpServer(
     const reqUrl = new URL(req.url ?? "/", publicBaseUrl);
     const pathname = reqUrl.pathname;
 
+    res.once("finish", () => {
+      process.stderr.write(`[http] ${req.method} ${pathname} -> ${res.statusCode}\n`);
+    });
+
     if (req.method === "GET" && pathname === "/healthz") {
       sendJson(res, 200, { ok: true });
       return;
@@ -325,64 +345,170 @@ export async function startHttpServer(
       }
     }
 
+    const handleAuthorizeInit = (
+      params: URLSearchParams | Record<string, string>,
+      targetRes: ServerResponse,
+    ): void => {
+      const read = (key: string): string =>
+        params instanceof URLSearchParams ? (params.get(key) ?? "") : (params[key] ?? "");
+
+      const responseType = read("response_type");
+      const clientId = read("client_id");
+      const redirectUri = read("redirect_uri");
+      const state = read("state") || undefined;
+      const scope = read("scope") || undefined;
+      const codeChallenge = read("code_challenge") || undefined;
+      const codeChallengeMethod = read("code_challenge_method") || undefined;
+      const resource = read("resource") || undefined;
+
+      if (!oauth!.verifyClientId(clientId)) {
+        sendHtml(targetRes, 400, renderErrorPage("Invalid Client", "Unknown OAuth client_id."));
+        return;
+      }
+      if (!redirectUri || !oauth!.isAllowedRedirectUri(redirectUri)) {
+        sendHtml(
+          targetRes,
+          400,
+          renderErrorPage("Invalid Redirect URI", "This redirect_uri is not allowed."),
+        );
+        return;
+      }
+      if (responseType !== "code") {
+        sendRedirect(
+          targetRes,
+          buildRedirectUrl(redirectUri, {
+            error: "unsupported_response_type",
+            error_description: "Only response_type=code is supported.",
+            state,
+            iss: publicBaseUrl,
+          }),
+        );
+        return;
+      }
+      if (codeChallenge && codeChallengeMethod !== "S256") {
+        sendRedirect(
+          targetRes,
+          buildRedirectUrl(redirectUri, {
+            error: "invalid_request",
+            error_description: "Only code_challenge_method=S256 is supported.",
+            state,
+            iss: publicBaseUrl,
+          }),
+        );
+        return;
+      }
+
+      const pending = oauth!.createPendingAuth({
+        clientId,
+        redirectUri,
+        state,
+        scope,
+        codeChallenge,
+        codeChallengeMethod,
+        resource,
+      });
+      sendHtml(targetRes, 200, renderConsentPage(pending), redirectOriginOf(pending.redirectUri));
+    };
+
+    const handleAuthorizeDecision = (
+      body: Record<string, string>,
+      targetReq: IncomingMessage,
+      targetRes: ServerResponse,
+    ): void => {
+      const reqId = body.req_id ?? "";
+      const pending = oauth!.getPendingAuth(reqId);
+      if (!pending) {
+        sendHtml(
+          targetRes,
+          400,
+          renderErrorPage(
+            "Request Expired",
+            "Authorization request expired or was already used. Please restart from your MCP client.",
+          ),
+        );
+        return;
+      }
+
+      if (body.action === "deny") {
+        oauth!.consumePendingAuth(reqId);
+        sendRedirect(
+          targetRes,
+          buildRedirectUrl(pending.redirectUri, {
+            error: "access_denied",
+            error_description: "User denied authorization.",
+            state: pending.state,
+            iss: publicBaseUrl,
+          }),
+        );
+        return;
+      }
+
+      const ip = getClientIp(targetReq);
+      if (oauth!.isRateLimited(ip)) {
+        sendHtml(
+          targetRes,
+          429,
+          renderConsentPage(pending, "Too many failed attempts. Please try again later."),
+          redirectOriginOf(pending.redirectUri),
+        );
+        return;
+      }
+
+      const passphrase = body.passphrase ?? "";
+      if (!oauth!.verifyPassphrase(passphrase)) {
+        oauth!.recordAuthFailure(ip);
+        sendHtml(
+          targetRes,
+          401,
+          renderConsentPage(pending, "Invalid approval passphrase."),
+          redirectOriginOf(pending.redirectUri),
+        );
+        return;
+      }
+
+      oauth!.clearAuthFailures(ip);
+      const consumed = oauth!.consumePendingAuth(reqId);
+      if (!consumed) {
+        sendHtml(
+          targetRes,
+          400,
+          renderErrorPage("Request Expired", "Authorization request already used."),
+        );
+        return;
+      }
+      const code = oauth!.issueAuthorizationCode(consumed);
+      sendRedirect(
+        targetRes,
+        buildRedirectUrl(consumed.redirectUri, {
+          code,
+          state: consumed.state,
+          iss: publicBaseUrl,
+        }),
+      );
+    };
+
+    if (oauth && pathname === "/oauth/authorize/decision") {
+      if (req.method !== "POST") {
+        sendJson(res, 405, { error: "method_not_allowed" }, { Allow: "POST" });
+        return;
+      }
+      let body: Record<string, string>;
+      try {
+        body = await parseFormOrJsonBody(req);
+      } catch (err) {
+        if (err instanceof OAuthError) {
+          sendHtml(res, err.statusCode, renderErrorPage("Invalid Request", err.message));
+          return;
+        }
+        throw err;
+      }
+      handleAuthorizeDecision(body, req, res);
+      return;
+    }
+
     if (oauth && pathname === "/oauth/authorize") {
       if (req.method === "GET") {
-        const responseType = reqUrl.searchParams.get("response_type") ?? "";
-        const clientId = reqUrl.searchParams.get("client_id") ?? "";
-        const redirectUri = reqUrl.searchParams.get("redirect_uri") ?? "";
-        const state = reqUrl.searchParams.get("state") ?? undefined;
-        const scope = reqUrl.searchParams.get("scope") ?? undefined;
-        const codeChallenge = reqUrl.searchParams.get("code_challenge") ?? undefined;
-        const codeChallengeMethod = reqUrl.searchParams.get("code_challenge_method") ?? undefined;
-        const resource = reqUrl.searchParams.get("resource") ?? undefined;
-
-        if (!oauth.verifyClientId(clientId)) {
-          sendHtml(res, 400, renderErrorPage("Invalid Client", "Unknown OAuth client_id."));
-          return;
-        }
-        if (!redirectUri || !oauth.isAllowedRedirectUri(redirectUri)) {
-          sendHtml(
-            res,
-            400,
-            renderErrorPage("Invalid Redirect URI", "This redirect_uri is not allowed."),
-          );
-          return;
-        }
-        if (responseType !== "code") {
-          sendRedirect(
-            res,
-            buildRedirectUrl(redirectUri, {
-              error: "unsupported_response_type",
-              error_description: "Only response_type=code is supported.",
-              state,
-              iss: publicBaseUrl,
-            }),
-          );
-          return;
-        }
-        if (codeChallenge && codeChallengeMethod !== "S256") {
-          sendRedirect(
-            res,
-            buildRedirectUrl(redirectUri, {
-              error: "invalid_request",
-              error_description: "Only code_challenge_method=S256 is supported.",
-              state,
-              iss: publicBaseUrl,
-            }),
-          );
-          return;
-        }
-
-        const pending = oauth.createPendingAuth({
-          clientId,
-          redirectUri,
-          state,
-          scope,
-          codeChallenge,
-          codeChallengeMethod,
-          resource,
-        });
-        sendHtml(res, 200, renderConsentPage(pending));
+        handleAuthorizeInit(reqUrl.searchParams, res);
         return;
       }
 
@@ -398,66 +524,11 @@ export async function startHttpServer(
           throw err;
         }
 
-        const reqId = body.req_id ?? "";
-        const pending = oauth.getPendingAuth(reqId);
-        if (!pending) {
-          sendHtml(
-            res,
-            400,
-            renderErrorPage(
-              "Request Expired",
-              "Authorization request expired or was already used. Please restart from your MCP client.",
-            ),
-          );
+        if (!body.req_id && (body.client_id || body.response_type)) {
+          handleAuthorizeInit(body, res);
           return;
         }
-
-        if (body.action === "deny") {
-          oauth.consumePendingAuth(reqId);
-          sendRedirect(
-            res,
-            buildRedirectUrl(pending.redirectUri, {
-              error: "access_denied",
-              error_description: "User denied authorization.",
-              state: pending.state,
-              iss: publicBaseUrl,
-            }),
-          );
-          return;
-        }
-
-        const ip = getClientIp(req);
-        if (oauth.isRateLimited(ip)) {
-          sendHtml(
-            res,
-            429,
-            renderConsentPage(pending, "Too many failed attempts. Please try again later."),
-          );
-          return;
-        }
-
-        const passphrase = body.passphrase ?? "";
-        if (!oauth.verifyPassphrase(passphrase)) {
-          oauth.recordAuthFailure(ip);
-          sendHtml(res, 401, renderConsentPage(pending, "Invalid approval passphrase."));
-          return;
-        }
-
-        oauth.clearAuthFailures(ip);
-        const consumed = oauth.consumePendingAuth(reqId);
-        if (!consumed) {
-          sendHtml(res, 400, renderErrorPage("Request Expired", "Authorization request already used."));
-          return;
-        }
-        const code = oauth.issueAuthorizationCode(consumed);
-        sendRedirect(
-          res,
-          buildRedirectUrl(consumed.redirectUri, {
-            code,
-            state: consumed.state,
-            iss: publicBaseUrl,
-          }),
-        );
+        handleAuthorizeDecision(body, req, res);
         return;
       }
 

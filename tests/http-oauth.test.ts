@@ -106,7 +106,13 @@ describe("Streamable HTTP + OAuth 2.1 server", () => {
       `${baseUrl}/oauth/authorize?response_type=code&client_id=${encodeURIComponent(oauthInit.clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&state=${encodeURIComponent(state)}&code_challenge=${encodeURIComponent(pkce.challenge)}&code_challenge_method=S256`,
     );
     expect(authPageRes.status).toBe(200);
-    const reqId = extractReqId(await authPageRes.text());
+    expect(authPageRes.headers.get("content-security-policy")).toContain(
+      "form-action 'self' https://oauth-redirect.googleusercontent.com",
+    );
+    const consentHtml = await authPageRes.text();
+    const firstBtn = /<button[^>]*value="([^"]+)"/.exec(consentHtml)?.[1];
+    expect(firstBtn).toBe("approve");
+    const reqId = extractReqId(consentHtml);
 
     // Wrong passphrase should fail without consuming the pending request.
     const wrongPass = await fetch(`${baseUrl}/oauth/authorize`, {
@@ -303,6 +309,42 @@ describe("Streamable HTTP + OAuth 2.1 server", () => {
       body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
     });
     expect(afterRevoke.status).toBe(401);
+  });
+
+  it("supports POST /oauth/authorize initiation and /oauth/authorize/decision submission", async () => {
+    const pkce = makePkce();
+    const initRes = await fetch(`${baseUrl}/oauth/authorize`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        response_type: "code",
+        client_id: oauthInit.clientId,
+        redirect_uri: redirectUri,
+        state: "post-init",
+        code_challenge: pkce.challenge,
+        code_challenge_method: "S256",
+      }),
+    });
+    expect(initRes.status).toBe(200);
+    expect(initRes.headers.get("content-security-policy")).toContain(
+      "form-action 'self' https://oauth-redirect.googleusercontent.com",
+    );
+    const reqId = extractReqId(await initRes.text());
+
+    const decisionRes = await fetch(`${baseUrl}/oauth/authorize/decision`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        req_id: reqId,
+        action: "approve",
+        passphrase: oauthInit.passphrase,
+      }),
+      redirect: "manual",
+    });
+    expect(decisionRes.status).toBe(302);
+    const loc = new URL(decisionRes.headers.get("location")!);
+    expect(loc.searchParams.get("state")).toBe("post-init");
+    expect(loc.searchParams.get("code")).toBeTruthy();
   });
 
   it("refuses unauthenticated binding to non-loopback host", async () => {
