@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CookieJar } from "../src/protocol/cookies.js";
 import { createTestHosts } from "../src/protocol/endpoints.js";
 import { ensureJwcwxSession } from "../src/protocol/jwcwx.js";
-import { JxfwClient } from "../src/protocol/jxfw.js";
+import { JxfwClient, parseTermListHtml } from "../src/protocol/jxfw.js";
 
 describe("live GDUT protocol quirks", () => {
   let server: Server;
@@ -44,6 +44,13 @@ describe("live GDUT protocol quirks", () => {
         res.end();
         return;
       }
+      if (url.pathname === "/xsksap!ksapList.action") {
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        res.end(
+          '<!DOCTYPE html><html><head><link rel="stylesheet" href="/styles/css/newlogin.css"><title>广东工业大学教学管理系统</title></head><body><div class="page-container" ms-controller="login"><form id="login_form" method="post"><input id="account" name="account" type="text"></form></div></body></html>',
+        );
+        return;
+      }
       res.writeHead(404);
       res.end();
     });
@@ -81,5 +88,15 @@ describe("live GDUT protocol quirks", () => {
     casPhase = 0;
     const jarFail = new CookieJar();
     await expect(ensureJwcwxSession(jarFail, hosts)).rejects.toMatchObject({ code: "HTTP", statusCode: 500 });
+  });
+
+  it("treats jxfw HTTP 200 direct login HTML as SESSION_EXPIRED on HTML endpoints", async () => {
+    const loginHtml =
+      '<!DOCTYPE html><html><head><link rel="stylesheet" href="/styles/css/newlogin.css"></head><body><div ms-controller="login"><form id="login_form" method="post"><input name="account" type="text"></form></div></body></html>';
+    expect(() => parseTermListHtml(loginHtml)).toThrow(/会话已过期/);
+
+    const hosts = createTestHosts(baseUrl);
+    const client = new JxfwClient(new CookieJar(), hosts);
+    await expect(client.fetchTerms()).rejects.toMatchObject({ code: "SESSION_EXPIRED" });
   });
 });

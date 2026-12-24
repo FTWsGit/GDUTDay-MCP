@@ -81,7 +81,7 @@ export const LABOR_EDUCATION_COURSE = "劳动教育";
 
 export function parseTermListHtml(html: string): TermListResult {
   if (
-    html.toLowerCase().includes("pwdencryptsalt") ||
+    HtmlResponseClassifier.isLoginPage(html) ||
     (html.toLowerCase().includes("authserver") && html.toLowerCase().includes("<form"))
   ) {
     throw new GdutError("SESSION_EXPIRED", "获取学期列表时会话已过期");
@@ -834,6 +834,14 @@ export class JxfwClient {
     const body = await resp.text();
     if (!allowHtml && looksLikeHtml(body)) {
       throw HtmlResponseClassifier.classifyUnexpectedHtml(body, what);
+    }
+    if (allowHtml) {
+      if (HtmlResponseClassifier.isLoginPage(body)) {
+        throw new GdutError("SESSION_EXPIRED", `请求${what}返回登录页`, { detail: snippet(body, 200) });
+      }
+      if (HtmlResponseClassifier.isAccessDeniedPage(body)) {
+        throw new GdutError("ACCESS_DENIED", `请求${what}无权访问`);
+      }
     }
     return body;
   }

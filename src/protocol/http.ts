@@ -251,7 +251,10 @@ export const HtmlResponseClassifier = {
     return (
       html.includes("pwdFromId") ||
       html.includes("pwdEncryptSalt") ||
-      html.toLowerCase().includes("/login/openid")
+      html.toLowerCase().includes("/login/openid") ||
+      html.includes('id="login_form"') ||
+      html.includes("/styles/css/newlogin.css") ||
+      (html.includes('ms-controller="login"') && html.includes('name="account"'))
     );
   },
 
