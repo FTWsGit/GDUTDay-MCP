@@ -95,6 +95,122 @@ export interface ScheduleSessionItem {
 
 const WEEKDAY_ZH = ["", "周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 
+const DIGIT_TO_CN: Record<string, string> = {
+  "1": "一",
+  "2": "二",
+  "3": "三",
+  "4": "四",
+  "5": "五",
+  "6": "六",
+  "7": "七",
+  "8": "八",
+  "9": "九",
+};
+const CN_TO_DIGIT: Record<string, string> = Object.fromEntries(
+  Object.entries(DIGIT_TO_CN).map(([d, c]) => [c, d]),
+);
+
+function toDigitPair(token: string): { num: string; cn: string } | null {
+  if (DIGIT_TO_CN[token]) return { num: token, cn: DIGIT_TO_CN[token]! };
+  if (CN_TO_DIGIT[token]) return { num: CN_TO_DIGIT[token]!, cn: token };
+  return null;
+}
+
+export function expandBuildingQueryVariants(raw: string): string[] {
+  const cleaned = raw.trim().toLowerCase().replaceAll("（", "(").replaceAll("）", ")");
+  if (!cleaned) return [];
+  const out = new Set<string>([cleaned]);
+
+  const teachMatch = /^教(?:学)?([1-9一二三四五六七八九])(?:号楼)?(\([城东揭]\))?$/.exec(cleaned);
+  if (teachMatch) {
+    const pair = toDigitPair(teachMatch[1]!);
+    const suffix = teachMatch[2] ?? "";
+    if (pair) {
+      out.add(`教学${pair.cn}号楼${suffix}`);
+      out.add(`教学${pair.num}号楼${suffix}`);
+    }
+  }
+
+  const labMatch = /^实(?:验)?([1-9一二三四五六七八九])(?:号楼)?(\([城东揭]\))?$/.exec(cleaned);
+  if (labMatch) {
+    const pair = toDigitPair(labMatch[1]!);
+    const suffix = labMatch[2] ?? "";
+    if (pair) {
+      out.add(`实验${pair.cn}号楼${suffix}`);
+      out.add(`实验${pair.num}号楼${suffix}`);
+    }
+  }
+
+  const labLetterMatch = /^实(?:验)?([a-z][0-9]?)(?:楼)?$/.exec(cleaned);
+  if (labLetterMatch) {
+    out.add(`实验${labLetterMatch[1]}楼`);
+  }
+
+  const engMatch = /^工(?:学)?([1-9一二三四五六七八九])(?:号馆)?$/.exec(cleaned);
+  if (engMatch) {
+    const pair = toDigitPair(engMatch[1]!);
+    if (pair) {
+      out.add(`工学${pair.cn}号馆`);
+      out.add(`工学${pair.num}号馆`);
+    }
+  }
+
+  const archMatch = /^建(?:筑)?([1-9一二三四五六七八九])(?:号馆)?$/.exec(cleaned);
+  if (archMatch) {
+    const pair = toDigitPair(archMatch[1]!);
+    if (pair) {
+      out.add(`建筑${pair.cn}号馆`);
+      out.add(`建筑${pair.num}号馆`);
+    }
+  }
+
+  // Generic numeral swaps inside full names (e.g. "教学2号楼(城)" <-> "教学二号楼(城)").
+  const withCn = cleaned.replace(/[1-9]/g, (d) => DIGIT_TO_CN[d] ?? d);
+  const withNum = cleaned.replace(/[一二三四五六七八九]/g, (c) => CN_TO_DIGIT[c] ?? c);
+  out.add(withCn);
+  out.add(withNum);
+
+  return Array.from(out);
+}
+
+function matchBuildings(
+  buildings: FreeRoomBuilding[],
+  rawQuery: string,
+  campusFilter?: string,
+  preferredCampusName?: string,
+): FreeRoomBuilding[] {
+  const cFilter = campusFilter?.trim().toLowerCase();
+  const pool = cFilter
+    ? buildings.filter(
+        (b) => b.campusName.toLowerCase().includes(cFilter) || b.campusCode === cFilter,
+      )
+    : buildings;
+
+  const variants = expandBuildingQueryVariants(rawQuery);
+  const normalizeName = (s: string) => s.toLowerCase().replaceAll("（", "(").replaceAll("）", ")");
+
+  const exact = pool.filter((b) => {
+    const code = b.code.toLowerCase();
+    const name = normalizeName(b.name);
+    return variants.some((v) => code === v || name === v);
+  });
+  let matches =
+    exact.length > 0
+      ? exact
+      : pool.filter((b) => {
+          const name = normalizeName(b.name);
+          return variants.some((v) => name.includes(v));
+        });
+
+  if (matches.length > 1 && !cFilter && preferredCampusName) {
+    const inUserCampus = matches.filter((b) => b.campusName === preferredCampusName);
+    if (inUserCampus.length === 1) {
+      matches = inUserCampus;
+    }
+  }
+  return matches;
+}
+
 function naturalRoomCompare(a: string, b: string): number {
   return a.localeCompare(b, "zh-CN", { numeric: true, sensitivity: "base" });
 }
@@ -836,20 +952,14 @@ export class GdutService {
     const date = params.date ? parseDateArg(params.date, today) : today;
     const buildings = await this.getBuildingsCached(params.force_refresh);
 
-    const bQuery = params.building.trim().toLowerCase();
     const cFilter = params.campus?.trim().toLowerCase();
     const filteredByCampus = cFilter
       ? buildings.filter(
           (b) => b.campusName.toLowerCase().includes(cFilter) || b.campusCode === cFilter,
         )
       : buildings;
-
-    const exact = filteredByCampus.filter(
-      (b) => b.code.toLowerCase() === bQuery || b.name.toLowerCase() === bQuery,
-    );
-    const partial = exact.length > 0
-      ? exact
-      : filteredByCampus.filter((b) => b.name.toLowerCase().includes(bQuery));
+    const preferredCampus = CAMPUS_DISPLAY_NAMES[this.resolveCampus(this.sessionStore.load())];
+    const partial = matchBuildings(buildings, params.building, params.campus, preferredCampus);
 
     if (partial.length === 0) {
       return {

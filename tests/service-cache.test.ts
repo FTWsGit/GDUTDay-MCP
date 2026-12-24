@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestHosts } from "../src/protocol/endpoints.js";
-import { GdutService } from "../src/service/gdut-service.js";
+import { expandBuildingQueryVariants, GdutService } from "../src/service/gdut-service.js";
 
 describe("GdutService end-to-end with mock server", () => {
   let server: Server;
@@ -139,9 +139,25 @@ describe("GdutService end-to-end with mock server", () => {
         res.end(
           JSON.stringify({
             code: 0,
-            data: [{ jzwdm: "01101", jzwmc: "教学一号楼(城)", szxqdm: "01", xqmc: "大学城校区" }],
+            data: [
+              { jzwdm: "01101", jzwmc: "教学一号楼(城)", szxqdm: "01", xqmc: "大学城校区" },
+              { jzwdm: "0022", jzwmc: "教学一号楼(东)", szxqdm: "03", xqmc: "东风路校区" },
+              { jzwdm: "108810602", jzwmc: "工学二号馆", szxqdm: "01", xqmc: "大学城校区" },
+            ],
           }),
         );
+        return;
+      }
+
+      if (path === "/free-class-room/classroom/0022") {
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        res.end(`<table><tr><th class="js">东教1-201</th><td class="qk-002200201-0102"></td></tr></table>`);
+        return;
+      }
+
+      if (path === "/free-class-room/classroom/108810602") {
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        res.end(`<table><tr><th class="js">工二-101</th><td class="qk-108810101-0102"></td></tr></table>`);
         return;
       }
 
@@ -232,5 +248,35 @@ describe("GdutService end-to-end with mock server", () => {
       expect(hall.fromCache).toBe(true);
     }
     expect(usageFetchCount).toBe(1);
+
+    // Building shorthand "教1" / "教一" expands and prefers user's campus (大学城校区) on multi-campus tie
+    const shortMatch = await svc.getFreeClassrooms({ building: "教1", room: "会客室" });
+    expect(shortMatch.matched).toBe(true);
+    if (shortMatch.matched) {
+      expect(shortMatch.building.name).toBe("教学一号楼(城)");
+    }
+
+    // Explicit campus overrides default campus tie-break
+    const dongfeng = await svc.getFreeClassrooms({ building: "教一", campus: "东风路" });
+    expect(dongfeng.matched).toBe(true);
+    if (dongfeng.matched) {
+      expect(dongfeng.building.name).toBe("教学一号楼(东)");
+    }
+
+    // Engineering hall shorthand "工2" expands to "工学二号馆"
+    const eng = await svc.getFreeClassrooms({ building: "工2" });
+    expect(eng.matched).toBe(true);
+    if (eng.matched) {
+      expect(eng.building.name).toBe("工学二号馆");
+    }
+  });
+
+  it("expands common GDUT building shorthands", () => {
+    expect(expandBuildingQueryVariants("教2")).toContain("教学二号楼");
+    expect(expandBuildingQueryVariants("教二")).toContain("教学2号楼");
+    expect(expandBuildingQueryVariants("实2")).toContain("实验二号楼");
+    expect(expandBuildingQueryVariants("实C1")).toContain("实验c1楼");
+    expect(expandBuildingQueryVariants("工二")).toContain("工学二号馆");
+    expect(expandBuildingQueryVariants("建3")).toContain("建筑三号馆");
   });
 });

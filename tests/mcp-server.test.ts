@@ -25,7 +25,13 @@ describe("MCP server registration", () => {
     rmSync(dataDir, { recursive: true, force: true });
   });
 
-  it("exposes exactly 7 concise planning tools and handles get_auth_status", async () => {
+  it("exposes server instructions, 7 concise planning tools, and handles get_auth_status", async () => {
+    const instructions = client.getInstructions() ?? "";
+    expect(instructions).toContain("UTC+8");
+    expect(instructions).toContain("Monday");
+    expect(instructions).toContain("week > date > start_date/end_date > range");
+    expect(instructions).toContain("sections > time_range");
+
     const listed = await client.listTools();
     const names = listed.tools.map((t) => t.name).sort();
     expect(names).toEqual([
